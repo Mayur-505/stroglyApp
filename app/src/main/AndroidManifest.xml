@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
     <application
         android:name=".StronglyApp"
@@ -27,12 +31,23 @@
         <activity android:name=".ui.HomeActivity" android:exported="false" />
         <activity android:name=".ui.StubActivity" android:exported="false" />
         <activity android:name=".ui.CategoryWorkoutsActivity" android:exported="false" />
+        <activity android:name=".ui.MyRoutinesActivity" android:exported="false" />
+        <activity android:name=".ui.FavoritesActivity" android:exported="false" />
+        <activity
+            android:name=".ui.WidgetConfigActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ui.CreateRoutineActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.WorkoutSearchActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.PlanDetailActivity" android:exported="false" />
         <activity android:name=".ui.ScheduleActivity" android:exported="false" />
         <activity android:name=".ui.DayExercisesActivity" android:exported="false" />
         <activity android:name=".ui.ExercisePreviewActivity" android:exported="false" />
         <activity android:name=".ui.ActiveWorkoutActivity" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" />
+        <activity android:name=".ui.WorkoutSummaryActivity" android:exported="false" />
         <activity android:name=".ui.ProgressDetailActivity" android:exported="false" />
         <activity android:name=".ui.AuthActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
         <activity android:name=".ui.LoginActivity" android:exported="false" android:launchMode="singleTop" android:windowSoftInputMode="adjustResize" />
@@ -49,5 +64,76 @@
             android:name="com.google.android.gms.ads.AdActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             tools:replace="android:theme" />
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+        <receiver
+            android:name=".util.WorkoutReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name=".widget.StronglyWidgetProvider"
+            android:exported="true"
+            android:label="Strongly Streak (4x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/strongly_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.StronglyCompactWidgetProvider"
+            android:exported="true"
+            android:label="Strongly Mini (2x1)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/strongly_widget_compact_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.StronglySlimWidgetProvider"
+            android:exported="true"
+            android:label="Strongly Bar (4x1)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/strongly_widget_slim_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.StronglyMicroWidgetProvider"
+            android:exported="true"
+            android:label="Strongly Micro (1x1)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/strongly_widget_micro_info" />
+        </receiver>
+        <receiver
+            android:name=".widget.StronglySquareWidgetProvider"
+            android:exported="true"
+            android:label="Strongly Square (2x2)">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/strongly_widget_square_info" />
+        </receiver>
     </application>
 </manifest>

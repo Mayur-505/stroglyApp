@@ -146,9 +146,24 @@ public class PlanDetailActivity extends AppCompatActivity {
         fg.setPadding(dp(20), dp(8), dp(20), 0);
         UiUtil.padForInsets(fg, true, false);
 
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = Icons.view(this, Icons.ARROW_BACK_ROUNDED, 26, 0xFFFFFFFF);
         back.setOnClickListener(v -> finish());
-        fg.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        top.addView(back, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        top.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        boolean isFav = com.strongly.strongly.util.FavoritesManager.isFavorite(planId);
+        TextView favBtn = Kit.circleIcon(this, Icons.FAVORITE_ROUNDED, 18, 38,
+                isFav ? 0x26A3D223 : 0xFF1D1D20, isFav ? 0x66A3D223 : 0x1FFFFFFF);
+        favBtn.setTextColor(isFav ? LIME : 0xCCFFFFFF);
+        favBtn.setOnClickListener(v -> {
+            boolean nowFav = com.strongly.strongly.util.FavoritesManager.togglePlan(
+                    planId, detail.title, detail.heroImage, detail.dailyDuration);
+            favBtn.setBackground(Kit.rounded(this, nowFav ? 0x26A3D223 : 0xFF1D1D20, 19, 1, nowFav ? 0x66A3D223 : 0x1FFFFFFF));
+            favBtn.setTextColor(nowFav ? LIME : 0xCCFFFFFF);
+        });
+        top.addView(favBtn);
+        fg.addView(top, new LinearLayout.LayoutParams(-1, -2));
 
         FrameLayout row = new FrameLayout(this);
         LinearLayout left = new LinearLayout(this);

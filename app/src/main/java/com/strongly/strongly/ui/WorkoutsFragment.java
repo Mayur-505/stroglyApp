@@ -15,7 +15,10 @@ import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -24,10 +27,15 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.strongly.strongly.model.CategoryWorkoutItem;
+import com.strongly.strongly.model.CustomRoutine;
 import com.strongly.strongly.model.ExploreItem;
 import com.strongly.strongly.net.ApiClient;
 import com.strongly.strongly.net.ApiConstants;
+import com.strongly.strongly.util.FavoritesManager;
+import com.strongly.strongly.util.RoutineManager;
 import com.strongly.strongly.util.Session;
+import com.strongly.strongly.util.StreakManager;
 import com.strongly.strongly.util.Tr;
 
 import java.util.ArrayList;
@@ -42,6 +50,22 @@ public class WorkoutsFragment extends Fragment {
     private List<ExploreItem> row1 = new ArrayList<>(), row2 = new ArrayList<>(), targets = new ArrayList<>(), needs = new ArrayList<>();
     private boolean loading = true;
     private String loadedLanguage;
+    private CustomRoutine playingRoutine;
+
+    private final ActivityResultLauncher<Intent> routinePreviewLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (!isAdded()) return;
+                if (result.getResultCode() == android.app.Activity.RESULT_OK && result.getData() != null && playingRoutine != null) {
+                    int elapsed = result.getData().getIntExtra(ExercisePreviewActivity.EXTRA_ELAPSED, 0);
+                    StreakManager.recordToday();
+                    Intent summary = new Intent(requireContext(), WorkoutSummaryActivity.class);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_TITLE, playingRoutine.title);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_DAY, 1);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_ELAPSED, elapsed);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_EXERCISES, playingRoutine.exercises.size());
+                    startActivity(summary);
+                }
+            });
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -64,11 +88,19 @@ public class WorkoutsFragment extends Fragment {
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (!hidden) render();
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         if (loadedLanguage != null && !loadedLanguage.equals(Session.language())) {
             loadedLanguage = Session.language();
             fetch();
+        } else {
+            render();
         }
     }
 
@@ -119,6 +151,9 @@ public class WorkoutsFragment extends Fragment {
         View gap = new View(c);
         content.addView(gap, new LinearLayout.LayoutParams(-1, Kit.dp(c, 22)));
 
+        savedSection(c);
+        routinesSection(c);
+
         boolean has = hasData();
         if (loading && !has) {
             ProgressBar pb = new ProgressBar(c);
@@ -163,6 +198,184 @@ public class WorkoutsFragment extends Fragment {
     }
 
     private android.widget.FrameLayout adSlot;
+
+    private void savedSection(Context c) {
+        List<CategoryWorkoutItem> saved = FavoritesManager.getAll();
+        section(c, "Favorite Workouts");
+        if (saved.isEmpty()) {
+            LinearLayout empty = new LinearLayout(c);
+            empty.setGravity(Gravity.CENTER_VERTICAL);
+            empty.setBackground(Kit.rounded(c, 0xFF161619, 16, 1, 0x14FFFFFF));
+            empty.setPadding(Kit.dp(c, 16), Kit.dp(c, 14), Kit.dp(c, 16), Kit.dp(c, 14));
+            TextView heart = Icons.view(c, Icons.FAVORITE_ROUNDED, 20, LIME);
+            empty.addView(heart);
+            empty.addView(Kit.text(c, "Tap ♥ on any workout or plan to add it to favorites.", 13, 500, 0x8AFFFFFF),
+                    Kit.lp(c, 0, -2, 12, 0, 0, 0));
+            ((LinearLayout.LayoutParams) empty.getChildAt(1).getLayoutParams()).weight = 1f;
+            content.addView(empty, Kit.lp(c, -1, -2, 20, 0, 20, 24));
+            return;
+        }
+        LinearLayout row = new LinearLayout(c);
+        for (int i = 0; i < saved.size(); i++) {
+            row.addView(savedCard(c, saved.get(i)), Kit.lp(c, Kit.dp(c, 168), -2, 0, 0, i == saved.size() - 1 ? 0 : 12, 0));
+        }
+        content.addView(hScroll(c, row));
+        content.addView(new View(c), new LinearLayout.LayoutParams(-1, Kit.dp(c, 24)));
+    }
+
+    private View savedCard(Context c, CategoryWorkoutItem item) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Kit.rounded(c, 0xFF161619, 16, 1, 0x33A3D223));
+        card.setPadding(Kit.dp(c, 10), Kit.dp(c, 10), Kit.dp(c, 10), Kit.dp(c, 12));
+        card.setOnClickListener(v -> CustomizationSheet.show(requireActivity(), item));
+
+        FrameLayout media = new FrameLayout(c);
+        ImageView img = new ImageView(c);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        img.setBackground(Kit.rounded(c, 0xFF1B1B1D, 12));
+        img.setClipToOutline(true);
+        ImageLoader.load(img, item.imagePath, 0xFF1B1B1D);
+        media.addView(img, new FrameLayout.LayoutParams(-1, Kit.dp(c, 96)));
+
+        TextView heart = Kit.circleIcon(c, Icons.FAVORITE_ROUNDED, 15, 30, 0xCC141416, 0x55A3D223);
+        heart.setTextColor(LIME);
+        heart.setOnClickListener(v -> {
+            FavoritesManager.toggle(item);
+            render();
+        });
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(Kit.dp(c, 30), Kit.dp(c, 30), Gravity.TOP | Gravity.END);
+        hp.setMargins(0, Kit.dp(c, 6), Kit.dp(c, 6), 0);
+        media.addView(heart, hp);
+        card.addView(media, new LinearLayout.LayoutParams(-1, Kit.dp(c, 96)));
+
+        TextView title = Kit.text(c, item.title, 14, 700, 0xFFFFFFFF);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(title, Kit.lp(c, -1, -2, 2, 10, 2, 2));
+        card.addView(Kit.text(c, item.duration, 12, 500, LIME), Kit.lp(c, -1, -2, 2, 0, 2, 0));
+        return card;
+    }
+
+    private void routinesSection(Context c) {
+        List<CustomRoutine> routines = RoutineManager.getAll();
+        boolean canAdd = RoutineManager.canCreateNew();
+
+        LinearLayout header = new LinearLayout(c);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.addView(Kit.text(c, "My Routines", 18, 700, 0xFFFFFFFF), new LinearLayout.LayoutParams(0, -2, 1f));
+
+        LinearLayout createBtn = new LinearLayout(c);
+        createBtn.setGravity(Gravity.CENTER_VERTICAL);
+        createBtn.setBackground(Kit.rounded(c, canAdd ? LIME : 0xFF1F2910, 14, 1, LIME));
+        createBtn.setPadding(Kit.dp(c, 12), Kit.dp(c, 6), Kit.dp(c, 12), Kit.dp(c, 6));
+        if (!canAdd) {
+            createBtn.addView(Icons.view(c, Icons.LOCK_ROUNDED, 13, LIME), Kit.lp(c, -2, -2, 0, 0, 4, 0));
+        }
+        createBtn.addView(Kit.text(c, "+ Create", 12, 800, canAdd ? 0xFF141416 : LIME));
+        createBtn.setOnClickListener(v -> openCreateRoutine(null));
+        header.addView(createBtn);
+        content.addView(header, Kit.lp(c, -1, -2, 20, 0, 20, 14));
+
+        if (routines.isEmpty()) {
+            LinearLayout empty = new LinearLayout(c);
+            empty.setGravity(Gravity.CENTER_VERTICAL);
+            empty.setBackground(Kit.rounded(c, 0xFF161619, 16, 1, 0x14FFFFFF));
+            empty.setPadding(Kit.dp(c, 16), Kit.dp(c, 14), Kit.dp(c, 16), Kit.dp(c, 14));
+            empty.addView(Icons.view(c, Icons.FITNESS_CENTER_ROUNDED, 22, LIME));
+            LinearLayout col = new LinearLayout(c);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.addView(Kit.text(c, "Create Your Own Routine", 14, 700, 0xFFFFFFFF));
+            col.addView(Kit.text(c, "Pick exercises & train your way (1 free)", 12, 400, 0x8AFFFFFF));
+            empty.addView(col, Kit.lp(c, 0, -2, 12, 0, 8, 0));
+            ((LinearLayout.LayoutParams) empty.getChildAt(1).getLayoutParams()).weight = 1f;
+            empty.addView(Icons.view(c, Icons.CHEVRON_RIGHT_ROUNDED, 20, 0x61FFFFFF));
+            empty.setOnClickListener(v -> openCreateRoutine(null));
+            content.addView(empty, Kit.lp(c, -1, -2, 20, 0, 20, 24));
+            return;
+        }
+
+        LinearLayout row = new LinearLayout(c);
+        for (int i = 0; i < routines.size(); i++) {
+            row.addView(routineCard(c, routines.get(i)),
+                    Kit.lp(c, Kit.dp(c, 224), -2, 0, 0, i == routines.size() - 1 ? 0 : 12, 0));
+        }
+        content.addView(hScroll(c, row));
+        content.addView(new View(c), new LinearLayout.LayoutParams(-1, Kit.dp(c, 24)));
+    }
+
+    private View routineCard(Context c, CustomRoutine r) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Kit.rounded(c, 0xFF161619, 18, 1, 0x33A3D223));
+        card.setPadding(Kit.dp(c, 14), Kit.dp(c, 14), Kit.dp(c, 14), Kit.dp(c, 14));
+
+        LinearLayout top = new LinearLayout(c);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView badge = Kit.text(c, "CUSTOM", 10, 800, 0xFF141416);
+        badge.setBackground(Kit.rounded(c, LIME, 8));
+        badge.setPadding(Kit.dp(c, 7), Kit.dp(c, 3), Kit.dp(c, 7), Kit.dp(c, 3));
+        top.addView(badge);
+        top.addView(new View(c), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        TextView delBtn = Kit.circleIcon(c, Icons.DELETE_FOREVER_ROUNDED, 16, 30, 0xFF232328, 0x14FFFFFF);
+        delBtn.setTextColor(0xFFFF6B6B);
+        delBtn.setOnClickListener(v -> Dialogs.danger(c, Icons.DELETE_FOREVER_ROUNDED, "Delete Routine",
+                "Delete \"" + r.title + "\"?", "Delete", () -> {
+                    RoutineManager.delete(r.id);
+                    render();
+                }));
+        top.addView(delBtn);
+        card.addView(top);
+
+        TextView title = Kit.text(c, r.title, 16, 800, 0xFFFFFFFF);
+        title.setSingleLine(true);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        card.addView(title, Kit.lp(c, -1, -2, 0, 10, 0, 4));
+        card.addView(Kit.text(c, r.exercises.size() + " exercises • ~" + r.estimatedMinutes() + " min", 12, 500, 0x8AFFFFFF));
+
+        LinearLayout actions = new LinearLayout(c);
+        actions.setGravity(Gravity.CENTER_VERTICAL);
+        TextView playBtn = Kit.text(c, "Start", 13, 800, 0xFF141416);
+        playBtn.setGravity(Gravity.CENTER);
+        playBtn.setBackground(Kit.rounded(c, LIME, 14));
+        playBtn.setPadding(0, Kit.dp(c, 8), 0, Kit.dp(c, 8));
+        playBtn.setOnClickListener(v -> playRoutine(r));
+        actions.addView(playBtn, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView editBtn = Kit.text(c, "Edit", 13, 700, 0xFFFFFFFF);
+        editBtn.setGravity(Gravity.CENTER);
+        editBtn.setBackground(Kit.rounded(c, 0xFF232328, 14, 1, 0x1FFFFFFF));
+        editBtn.setPadding(Kit.dp(c, 14), Kit.dp(c, 8), Kit.dp(c, 14), Kit.dp(c, 8));
+        editBtn.setOnClickListener(v -> openCreateRoutine(r.id));
+        actions.addView(editBtn, Kit.lp(c, -2, -2, 8, 0, 0, 0));
+
+        card.addView(actions, Kit.lp(c, -1, -2, 0, 14, 0, 0));
+        return card;
+    }
+
+    private void openCreateRoutine(String editId) {
+        Context c = requireContext();
+        if (editId == null && !RoutineManager.canCreateNew()) {
+            Toast.makeText(c, "Free users can create 1 custom routine. Upgrade to Premium for unlimited routines!", Toast.LENGTH_LONG).show();
+            GoPremiumActivity.open(c);
+            return;
+        }
+        Intent i = new Intent(c, CreateRoutineActivity.class);
+        if (editId != null) i.putExtra(CreateRoutineActivity.EXTRA_ROUTINE_ID, editId);
+        startActivity(i);
+    }
+
+    private void playRoutine(CustomRoutine r) {
+        if (r.exercises.isEmpty()) return;
+        playingRoutine = r;
+        Intent i = new Intent(requireContext(), ExercisePreviewActivity.class);
+        i.putExtra(ExercisePreviewActivity.EXTRA_DAY, 1);
+        i.putExtra(ExercisePreviewActivity.EXTRA_TITLE, r.title);
+        i.putExtra(ExercisePreviewActivity.EXTRA_INDEX, 0);
+        i.putExtra(ExercisePreviewActivity.EXTRA_EXERCISES, r.exercises);
+        routinePreviewLauncher.launch(i);
+    }
 
     private void section(Context c, String title) {
         content.addView(Kit.text(c, title, 18, 700, 0xFFFFFFFF), Kit.lp(c, -2, -2, 20, 0, 20, 14));

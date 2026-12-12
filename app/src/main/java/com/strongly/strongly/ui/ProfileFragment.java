@@ -1,5 +1,8 @@
 package com.strongly.strongly.ui;
 
+import android.Manifest;
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.drawable.GradientDrawable;
@@ -15,6 +18,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -22,6 +27,7 @@ import androidx.fragment.app.Fragment;
 import com.google.gson.JsonObject;
 import com.strongly.strongly.net.ApiClient;
 import com.strongly.strongly.net.ApiConstants;
+import com.strongly.strongly.util.ReminderScheduler;
 import com.strongly.strongly.util.Session;
 import com.strongly.strongly.util.Tr;
 
@@ -30,6 +36,14 @@ public class ProfileFragment extends Fragment {
     private static final int LIME = Kit.LIME;
 
     private LinearLayout content;
+    private int pendingHour = 7;
+    private int pendingMinute = 0;
+
+    private final ActivityResultLauncher<String> notifPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!isAdded()) return;
+                ReminderSheet.handlePermissionResult(requireContext(), granted, pendingHour, pendingMinute, this::render);
+            });
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -42,6 +56,7 @@ public class ProfileFragment extends Fragment {
         sv.addView(content, new ViewGroup.LayoutParams(-1, -2));
         render();
         fetchProfile();
+        ReminderScheduler.syncFromServer(c, () -> { if (isAdded()) render(); });
         return sv;
     }
 
@@ -81,11 +96,7 @@ public class ProfileFragment extends Fragment {
 
         LinearLayout top = new LinearLayout(c);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        TextView back = Icons.view(c, Icons.ARROW_BACK_ROUNDED, 22, 0xFFFFFFFF);
-        back.setOnClickListener(v -> { if (getActivity() instanceof HomeActivity) ((HomeActivity) getActivity()).goHome(); });
-        top.addView(back, new LinearLayout.LayoutParams(Kit.dp(c, 38), Kit.dp(c, 38)));
-        top.addView(Kit.text(c, Tr.t("my_profile"), 22, 800, 0xFFFFFFFF), Kit.lp(c, 0, -2, 8, 0, 0, 0));
-        ((LinearLayout.LayoutParams) top.getChildAt(1).getLayoutParams()).weight = 1f;
+        top.addView(Kit.text(c, Tr.t("my_profile"), 24, 800, 0xFFFFFFFF), new LinearLayout.LayoutParams(0, -2, 1f));
 
         LinearLayout premium = new LinearLayout(c);
         premium.setGravity(Gravity.CENTER_VERTICAL);
@@ -203,12 +214,16 @@ public class ProfileFragment extends Fragment {
         String[][] items = guest
                 ? new String[][]{
                         {"login_signup", "Log In / Sign Up"},
+                        {"workout_reminder", "Workout Reminder"},
+                        {"home_widget", "Add Home Widget"},
                         {"language", "Language"},
                         {"privacy_policy", "Privacy Policy"},
                         {"terms_conditions", "Terms & Conditions"}
                 }
                 : new String[][]{
                         {"my_profile", "My Profile"},
+                        {"workout_reminder", "Workout Reminder"},
+                        {"home_widget", "Add Home Widget"},
                         {"language", "Language"},
                         {"privacy_policy", "Privacy Policy"},
                         {"terms_conditions", "Terms & Conditions"},
@@ -219,12 +234,16 @@ public class ProfileFragment extends Fragment {
         int[] icons = guest
                 ? new int[]{
                         Icons.MOOD_ROUNDED,
+                        Icons.ACCESS_TIME_ROUNDED,
+                        Icons.BOLT_ROUNDED,
                         Icons.TRANSLATE_ROUNDED,
                         Icons.SHIELD_ROUNDED,
                         Icons.DESCRIPTION_OUTLINED
                 }
                 : new int[]{
                         Icons.PERSON_ROUNDED,
+                        Icons.ACCESS_TIME_ROUNDED,
+                        Icons.BOLT_ROUNDED,
                         Icons.TRANSLATE_ROUNDED,
                         Icons.SHIELD_ROUNDED,
                         Icons.DESCRIPTION_OUTLINED,
@@ -244,6 +263,13 @@ public class ProfileFragment extends Fragment {
             String label = !Tr.t(id).equals(id) ? Tr.t(id) : items[i][1];
             row.addView(Kit.text(c, label, 14, 600, danger ? 0xFFFF5B5B : 0xFFFFFFFF), Kit.lp(c, 0, -2, 14, 0, 0, 0));
             ((LinearLayout.LayoutParams) row.getChildAt(1).getLayoutParams()).weight = 1f;
+            if (id.equals("workout_reminder")) {
+                boolean on = ReminderScheduler.isEnabled();
+                TextView badge = Kit.text(c, on ? ReminderScheduler.formattedTime() : "OFF", 11, 700, on ? LIME : 0x8AFFFFFF);
+                badge.setBackground(Kit.rounded(c, on ? 0x1FA3D223 : 0xFF232328, 10));
+                badge.setPadding(Kit.dp(c, 8), Kit.dp(c, 4), Kit.dp(c, 8), Kit.dp(c, 4));
+                row.addView(badge, Kit.lp(c, -2, -2, 0, 0, 6, 0));
+            }
             row.addView(Icons.view(c, Icons.CHEVRON_RIGHT_ROUNDED, 20, danger ? 0xFFFF5B5B : 0x61FFFFFF));
             row.setOnClickListener(v -> onSetting(id));
             card.addView(row, Kit.lp(c, -1, -2, 0, 0, 0, i == items.length - 1 ? 0 : 12));
@@ -259,6 +285,12 @@ public class ProfileFragment extends Fragment {
                 break;
             case "my_profile":
                 startActivity(new Intent(c, EditProfileActivity.class));
+                break;
+            case "workout_reminder":
+                showReminderSheet();
+                break;
+            case "home_widget":
+                pinHomeWidget();
                 break;
             case "language": {
                 Intent i = new Intent(c, LanguageActivity.class);
@@ -289,6 +321,18 @@ public class ProfileFragment extends Fragment {
             default:
                 break;
         }
+    }
+
+    private void pinHomeWidget() {
+        startActivity(new Intent(requireContext(), WidgetConfigActivity.class));
+    }
+
+    private void showReminderSheet() {
+        ReminderSheet.show(requireContext(), ReminderScheduler.isEnabled(), (h, m) -> {
+            pendingHour = h;
+            pendingMinute = m;
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+        }, this::render);
     }
 
     private void logout() {

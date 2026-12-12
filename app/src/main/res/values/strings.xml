@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Track your daily workout streak and start training in one tap.</string>
+    <string name="widget_compact_description">Simple 2x1 streak counter with 1-tap workout launch.</string>
+    <string name="widget_slim_description">Clean 4x1 bar showing your streak and quick train button.</string>
+    <string name="widget_micro_description">Tiny 1x1 streak flame &amp; quick launch badge.</string>
+    <string name="widget_square_description">2x2 square dashboard with streak, routines &amp; start button.</string>
+</resources>

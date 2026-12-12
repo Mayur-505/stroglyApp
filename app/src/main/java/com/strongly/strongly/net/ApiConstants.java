@@ -18,6 +18,11 @@ public final class ApiConstants {
     public static final String LOGOUT = "/auth/logout";
     public static final String QUESTIONNAIRE = "/user/questionnaire";
     public static final String UPDATE_LANGUAGE = "/user/language";
+    public static final String WORKOUT_REMINDER = "/user/reminder";
+    public static final String FAVORITES = "/user/favorites";
+    public static final String TOGGLE_FAVORITE = "/user/favorites/toggle";
+    public static final String USER_ROUTINES = "/user/routines";
+    public static final String EXERCISES = "/exercises";
     public static final String BACKUP = "/user/backup";
     public static final String RESTORE = "/user/restore";
     public static final String DELETE_ACCOUNT = "/user/account";

@@ -1,5 +1,6 @@
 package com.strongly.strongly.ui;
 
+import android.Manifest;
 import android.content.Intent;
 import android.graphics.LinearGradient;
 import android.graphics.Shader;
@@ -19,6 +20,8 @@ import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
@@ -29,10 +32,15 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.strongly.strongly.R;
+import com.strongly.strongly.model.CategoryWorkoutItem;
+import com.strongly.strongly.model.CustomRoutine;
 import com.strongly.strongly.model.WorkoutCategory;
 import com.strongly.strongly.model.WorkoutItem;
 import com.strongly.strongly.net.ApiClient;
 import com.strongly.strongly.net.ApiConstants;
+import com.strongly.strongly.util.FavoritesManager;
+import com.strongly.strongly.util.ReminderScheduler;
+import com.strongly.strongly.util.RoutineManager;
 import com.strongly.strongly.util.Session;
 import com.strongly.strongly.util.Tr;
 
@@ -52,6 +60,15 @@ public class HomeFragment extends Fragment {
     private String selectedCategoryId = "";
     private boolean loading = true;
     private String loadedLanguage;
+    private int pendingReminderHour = 7;
+    private int pendingReminderMinute = 0;
+
+    private final ActivityResultLauncher<String> notifPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (!isAdded()) return;
+                ReminderSheet.handlePermissionResult(requireContext(), granted,
+                        pendingReminderHour, pendingReminderMinute, this::render);
+            });
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -191,20 +208,41 @@ public class HomeFragment extends Fragment {
         adIndex = 0;
         boolean empty = featured == null && categories.isEmpty() && recommended.isEmpty();
 
+        LinearLayout topBar = new LinearLayout(requireContext());
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
         TextView logo = new TextView(requireContext());
         logo.setText("STRONGLY");
         logo.setTypeface(ResourcesCompat.getFont(requireContext(), R.font.lozange_no_commercial));
         logo.setTextColor(LIME);
         logo.setTextSize(24);
         logo.setLetterSpacing(-0.05f);
-        content.addView(logo, lp(-2, -2, 20, 0, 20, 0));
+        topBar.addView(logo, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        if (!ReminderScheduler.isEnabled()) {
+            LinearLayout remPill = new LinearLayout(requireContext());
+            remPill.setGravity(Gravity.CENTER_VERTICAL);
+            remPill.setBackground(Kit.rounded(requireContext(), 0xFF1A2210, 18, 1, 0x66A3D223));
+            remPill.setPadding(dp(11), dp(6), dp(12), dp(6));
+            remPill.addView(Icons.view(requireContext(), Icons.ACCESS_TIME_ROUNDED, 14, LIME));
+            remPill.addView(text("Set Reminder", 11.5f, 700, LIME), lp(-2, -2, 5, 0, 0, 0));
+            remPill.setOnClickListener(v -> ReminderSheet.show(requireContext(), true, (h, m) -> {
+                pendingReminderHour = h;
+                pendingReminderMinute = m;
+                notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS);
+            }, this::render));
+            topBar.addView(remPill);
+        }
+        content.addView(topBar, lp(-1, -2, 20, 0, 20, 0));
 
         String name = Session.userName() != null ? Session.userName() : "Alex";
         LinearLayout greet = new LinearLayout(requireContext());
         greet.setOrientation(LinearLayout.VERTICAL);
         greet.addView(text(Tr.t("good_morning") + ", " + name + " 👋", 24, 800, 0xFFFFFFFF));
         greet.addView(text(Tr.t("ready_to_sweat"), 14, 400, 0x99FFFFFF), lp(-2, -2, 0, 4, 0, 0));
-        content.addView(greet, lp(-1, -2, 20, 18, 20, 0));
+        content.addView(greet, lp(-1, -2, 20, 16, 20, 0));
+
+        content.addView(streakCard(), lp(-1, -2, 20, 14, 20, 0));
+        content.addView(bentoQuickHub(), lp(-1, -2, 20, 12, 20, 0));
 
         View gap = new View(requireContext());
         content.addView(gap, lp(-1, dp(18), 0, 0, 0, 0));
@@ -259,6 +297,130 @@ public class HomeFragment extends Fragment {
             }
         }
         content.addView(new View(requireContext()), lp(-1, dp(10), 0, 0, 0, 0));
+    }
+
+    private View streakCard() {
+        int streak = com.strongly.strongly.util.StreakManager.currentStreak();
+        boolean doneToday = com.strongly.strongly.util.StreakManager.isCompletedToday();
+        boolean[] week = com.strongly.strongly.util.StreakManager.currentWeekStatuses();
+
+        LinearLayout card = new LinearLayout(requireContext());
+        card.setOrientation(LinearLayout.HORIZONTAL);
+        card.setGravity(Gravity.CENTER_VERTICAL);
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+        card.setBackground(Kit.rounded(requireContext(), 0xFF161619, 18, 1, doneToday ? 0x55A3D223 : 0x14FFFFFF));
+
+        FrameLayout fireBox = new FrameLayout(requireContext());
+        fireBox.setBackground(Kit.rounded(requireContext(), doneToday ? 0x26A3D223 : 0x14FFFFFF, 14));
+        fireBox.addView(Icons.view(requireContext(), Icons.FIRE_ROUNDED, 22, doneToday ? LIME : 0x8AFFFFFF),
+                new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        card.addView(fireBox, new LinearLayout.LayoutParams(dp(44), dp(44)));
+
+        LinearLayout info = new LinearLayout(requireContext());
+        info.setOrientation(LinearLayout.VERTICAL);
+        String title = streak > 0
+                ? streak + (streak == 1 ? " Day Streak" : " Days Streak")
+                : "Start Your Streak";
+        String sub = doneToday
+                ? "Today's workout completed!"
+                : (streak > 0 ? "Train today to keep it alive" : "Complete 1 workout today");
+        info.addView(text(title, 15, 800, 0xFFFFFFFF));
+        info.addView(text(sub, 12, 400, doneToday ? LIME : 0x8AFFFFFF), lp(-2, -2, 0, 2, 0, 0));
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, -2, 1f);
+        ilp.setMarginStart(dp(12));
+        card.addView(info, ilp);
+
+        LinearLayout dots = new LinearLayout(requireContext());
+        dots.setOrientation(LinearLayout.HORIZONTAL);
+        String[] labels = {"S", "M", "T", "W", "T", "F", "S"};
+        for (int i = 0; i < 7; i++) {
+            LinearLayout dayCol = new LinearLayout(requireContext());
+            dayCol.setOrientation(LinearLayout.VERTICAL);
+            dayCol.setGravity(Gravity.CENTER_HORIZONTAL);
+            TextView lbl = text(labels[i], 9, 600, week[i] ? LIME : 0x66FFFFFF);
+            dayCol.addView(lbl);
+            View dot = new View(requireContext());
+            dot.setBackground(Kit.rounded(requireContext(), week[i] ? LIME : 0xFF28282D, 4));
+            dayCol.addView(dot, lp(-1, -1, 0, 4, 0, 0));
+            dot.getLayoutParams().width = dp(8);
+            dot.getLayoutParams().height = dp(8);
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, -2);
+            if (i > 0) dlp.setMarginStart(dp(4));
+            dots.addView(dayCol, dlp);
+        }
+        card.addView(dots);
+        return card;
+    }
+
+    private View bentoQuickHub() {
+        List<CustomRoutine> routines = RoutineManager.getAll();
+        List<CategoryWorkoutItem> saved = FavoritesManager.getAll();
+
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setOrientation(LinearLayout.HORIZONTAL);
+
+        // Left Bento: My Routines
+        LinearLayout left = new LinearLayout(requireContext());
+        left.setOrientation(LinearLayout.VERTICAL);
+        left.setPadding(dp(14), dp(14), dp(14), dp(14));
+        GradientDrawable leftBg = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xFF1A2210, 0xFF161619}
+        );
+        leftBg.setCornerRadius(dp(18));
+        leftBg.setStroke(dp(1), 0x44A3D223);
+        left.setBackground(leftBg);
+
+        LinearLayout lTop = new LinearLayout(requireContext());
+        lTop.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout lIcon = new FrameLayout(requireContext());
+        lIcon.setBackground(Kit.rounded(requireContext(), 0x26A3D223, 10));
+        lIcon.addView(Icons.view(requireContext(), Icons.FITNESS_CENTER_ROUNDED, 18, LIME),
+                new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        lTop.addView(lIcon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        lTop.addView(new View(requireContext()), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView lPill = text(routines.isEmpty() ? "+ Create" : "Open", 11, 800, 0xFF141416);
+        lPill.setBackground(Kit.rounded(requireContext(), LIME, 10));
+        lPill.setPadding(dp(9), dp(4), dp(9), dp(4));
+        lTop.addView(lPill);
+        left.addView(lTop);
+
+        left.addView(text("My Routines", 15, 800, 0xFFFFFFFF), lp(-2, -2, 0, 12, 0, 2));
+        String rSub = routines.isEmpty()
+                ? "Build your own (1 free)"
+                : routines.size() + (routines.size() == 1 ? " Custom Routine" : " Custom Routines");
+        left.addView(text(rSub, 11.5f, 500, 0x8AFFFFFF));
+        left.setOnClickListener(v -> startActivity(new Intent(requireContext(), MyRoutinesActivity.class)));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(0, -2, 1f);
+        llp.setMarginEnd(dp(10));
+        row.addView(left, llp);
+
+        // Right Bento: Favorites
+        LinearLayout right = new LinearLayout(requireContext());
+        right.setOrientation(LinearLayout.VERTICAL);
+        right.setPadding(dp(14), dp(14), dp(14), dp(14));
+        right.setBackground(Kit.rounded(requireContext(), 0xFF161619, 18, 1, 0x1AFFFFFF));
+
+        LinearLayout rTop = new LinearLayout(requireContext());
+        rTop.setGravity(Gravity.CENTER_VERTICAL);
+        FrameLayout rIcon = new FrameLayout(requireContext());
+        rIcon.setBackground(Kit.rounded(requireContext(), 0x26A3D223, 10));
+        rIcon.addView(Icons.view(requireContext(), Icons.FAVORITE_ROUNDED, 18, LIME),
+                new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        rTop.addView(rIcon, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        rTop.addView(new View(requireContext()), new LinearLayout.LayoutParams(0, 1, 1f));
+        rTop.addView(Icons.view(requireContext(), Icons.CHEVRON_RIGHT_ROUNDED, 18, 0x66FFFFFF));
+        right.addView(rTop);
+
+        right.addView(text("Favorites", 15, 800, 0xFFFFFFFF), lp(-2, -2, 0, 12, 0, 2));
+        String fSub = saved.isEmpty()
+                ? "Tap ♥ to save"
+                : saved.size() + (saved.size() == 1 ? " Saved Workout" : " Saved Workouts");
+        right.addView(text(fSub, 11.5f, 500, saved.isEmpty() ? 0x8AFFFFFF : LIME));
+        right.setOnClickListener(v -> startActivity(new Intent(requireContext(), FavoritesActivity.class)));
+        row.addView(right, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        return row;
     }
 
     private GradientDrawable borderGradient(float radiusDp) {
@@ -407,10 +569,24 @@ public class HomeFragment extends Fragment {
         inner.setClipToOutline(true);
         outer.addView(inner, new FrameLayout.LayoutParams(-1, -2));
 
+        FrameLayout media = new FrameLayout(requireContext());
         ImageView img = new ImageView(requireContext());
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         ImageLoader.load(img, w.imagePath, 0xFF222818);
-        inner.addView(img, new LinearLayout.LayoutParams(-1, dp(125)));
+        media.addView(img, new FrameLayout.LayoutParams(-1, dp(125)));
+
+        boolean isFav = FavoritesManager.isFavorite(w.id);
+        TextView heart = Kit.circleIcon(requireContext(), Icons.FAVORITE_ROUNDED, 16, 34,
+                isFav ? 0xCC141416 : 0x99141416, isFav ? 0x66A3D223 : 0x26FFFFFF);
+        heart.setTextColor(isFav ? LIME : 0xCCFFFFFF);
+        heart.setOnClickListener(v -> {
+            FavoritesManager.togglePlan(w.id, w.title.replace('\n', ' '), w.imagePath, w.duration);
+            render();
+        });
+        FrameLayout.LayoutParams hp = new FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP | Gravity.END);
+        hp.setMargins(0, dp(10), dp(10), 0);
+        media.addView(heart, hp);
+        inner.addView(media, new LinearLayout.LayoutParams(-1, dp(125)));
 
         LinearLayout d = new LinearLayout(requireContext());
         d.setOrientation(LinearLayout.VERTICAL);

@@ -46,13 +46,34 @@ public class DayExercisesActivity extends AppCompatActivity {
                 if (com.strongly.strongly.billing.PremiumService.get().isPremium()) fetch(); else finish();
             });
 
+    private final ActivityResultLauncher<Intent> summaryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                int elapsed = 0;
+                String feedback = "";
+                if (result.getData() != null) {
+                    elapsed = result.getData().getIntExtra(WorkoutSummaryActivity.EXTRA_ELAPSED, 0);
+                    String fb = result.getData().getStringExtra(WorkoutSummaryActivity.EXTRA_FEEDBACK);
+                    if (fb != null) feedback = fb;
+                }
+                submitCompletion(elapsed, feedback);
+                render();
+            });
+
     private final ActivityResultLauncher<Intent> previewLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
                 if (PlanState.isStarted(planId, day)) inProgress = true;
                 if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                     int elapsed = result.getData().getIntExtra(ExercisePreviewActivity.EXTRA_ELAPSED, 0);
-                    submitCompletion(elapsed);
                     PlanState.complete(planId, day);
+                    com.strongly.strongly.util.StreakManager.recordToday();
+                    com.strongly.strongly.widget.StronglyWidgetProvider.refreshAll(this);
+                    Intent summary = new Intent(this, WorkoutSummaryActivity.class);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_TITLE, title);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_DAY, day);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_ELAPSED, elapsed);
+                    summary.putExtra(WorkoutSummaryActivity.EXTRA_EXERCISES, exercises.size());
+                    summaryLauncher.launch(summary);
+                    return;
                 }
                 render();
             });
@@ -128,6 +149,10 @@ public class DayExercisesActivity extends AppCompatActivity {
     }
 
     private void submitCompletion(int elapsedSeconds) {
+        submitCompletion(elapsedSeconds, "");
+    }
+
+    private void submitCompletion(int elapsedSeconds, String feedback) {
         String key = planId + "_day_" + day;
         if (PlanState.SUBMITTED.contains(key)) return;
         PlanState.SUBMITTED.add(key);
@@ -137,6 +162,8 @@ public class DayExercisesActivity extends AppCompatActivity {
         JsonObject body = new JsonObject();
         body.addProperty("durationSeconds", actual);
         body.addProperty("caloriesBurned", calories);
+        if (!exercises.isEmpty()) body.addProperty("completedExercises", exercises.size());
+        if (feedback != null && !feedback.isEmpty()) body.addProperty("feedback", feedback);
         ApiClient.get().post("/plans/" + planId + "/days/" + day + "/complete", body, r -> { });
     }
 
